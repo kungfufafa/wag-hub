@@ -12,6 +12,7 @@ use App\Models\ProviderAccount;
 use App\Models\User;
 use App\Services\GatewayMessageDispatcher;
 use App\Services\ProviderAccountTester;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -118,7 +119,7 @@ final class AdminTestMessageRetryTest extends TestCase
         Livewire::test(ViewGatewayMessage::class, ['record' => $message->getKey()])
             ->assertActionVisible('retry')
             ->callAction('retry')
-            ->assertNotified('Kirim ulang diproses');
+            ->assertNotified(Notification::make()->title('Kirim ulang diproses')->success());
 
         $message->refresh();
         $this->assertSame('provider_accepted', $message->status);
@@ -157,7 +158,8 @@ final class AdminTestMessageRetryTest extends TestCase
         Livewire::test(ViewGatewayMessage::class, ['record' => $message->getKey()])
             ->assertActionVisible('retry')
             ->callAction('retry')
-            ->assertNotified('Kirim ulang selesai dengan status outcome_unknown');
+            ->assertNotified(Notification::make()->title('Kirim ulang selesai dengan status Belum dapat dipastikan')
+                ->body('Hasil pengiriman tidak pasti.')->warning());
 
         $message->refresh();
         $this->assertSame('outcome_unknown', $message->status);
@@ -166,6 +168,28 @@ final class AdminTestMessageRetryTest extends TestCase
             'gateway_message_id' => $message->getKey(),
             'type' => 'enqueue_failed',
         ]);
+    }
+
+    public function test_sync_retry_shows_a_translated_failed_status_and_danger_notification(): void
+    {
+        config(['gateway.dispatch' => 'sync']);
+        $provider = $this->createProviderAccount('waha', 'retry-rejected', [
+            'base_url' => 'https://retry-rejected.test', 'session' => 'default', 'api_key' => 'secret',
+        ]);
+        Http::fake(['retry-rejected.test/*' => Http::sequence()
+            ->push(['error' => 'temporary'], 503)
+            ->push(['error' => 'invalid recipient'], 400)]);
+        app(ProviderAccountTester::class)->send(
+            ProviderAccount::findOrFail($provider['id']), '081234567890', 'Tes kirim ulang', 1,
+        );
+        $message = GatewayMessage::query()->where('purpose', ProviderAccountTester::PURPOSE)->sole();
+
+        Livewire::test(ViewGatewayMessage::class, ['record' => $message->getKey()])
+            ->callAction('retry')
+            ->assertNotified(Notification::make()->title('Kirim ulang selesai dengan status Gagal')
+                ->body('Pesan belum diterima provider.')->danger());
+
+        $this->assertSame('failed', $message->fresh()->status);
     }
 
     public function test_retrying_an_admin_attachment_test_resends_through_the_media_path(): void

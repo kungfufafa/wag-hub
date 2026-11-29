@@ -19,9 +19,12 @@
         </label>
         <label class="fb-field fb-grow">
             <span>Nama flow</span>
-            <x-filament::input.wrapper>
+            <x-filament::input.wrapper :valid="! $errors->has('graphName')">
                 <x-filament::input type="text" wire:model.blur="graphName" placeholder="Contoh: Alur CS utama" />
             </x-filament::input.wrapper>
+            @error('graphName')
+                <p class="text-sm text-danger-600 dark:text-danger-400">{{ $message }}</p>
+            @enderror
         </label>
         <label class="fb-check">
             <x-filament::input.checkbox wire:model="graphActive" /> Aktif
