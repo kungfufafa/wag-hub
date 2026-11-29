@@ -271,7 +271,7 @@ class ConnectWhatsAppPageTest extends TestCase
         $session->update(['phone_number' => '6281234567890']);
         $page = Livewire::test(ViewWhatsAppConnection::class, ['record' => $connection->getRouteKey()])
             ->mountAction('reconnect')
-            ->assertActionDataSet(['phone' => '6281234567890']);
+            ->assertActionDataSet(['phone' => '+6281234567890']);
         $operationCount = DB::table('engine_operations')->count();
 
         foreach (['' => 'required', 'abc' => 'regex', '1234567' => 'regex', '1234567890123456' => 'regex'] as $phone => $rule) {
@@ -289,6 +289,47 @@ class ConnectWhatsAppPageTest extends TestCase
                 ->body('Perintah start dikirim ke engine; kode pairing muncul setelah runner siap.')->success());
         $this->assertSame('pairing', $connection->fresh()->setup_state['auth_method']);
         $this->assertSame(['mode' => 'pairing', 'phone' => '6281234567891'], $session->fresh()->pendingOperation->payload);
+    }
+
+    #[DataProvider('pairingPhoneInputs')]
+    public function test_pairing_reconnect_preserves_international_phone_numbers_in_the_runner_payload(string $input, string $expected): void
+    {
+        Queue::fake();
+        config([
+            'gateway.engine.baileys_url' => 'http://runner.test',
+            'gateway.engine.baileys_token' => 'private-runner-token',
+        ]);
+        Http::fake(['runner.test/sessions/*/start' => Http::response(['status' => 'pairing'])]);
+        Livewire::test(ConnectWhatsApp::class)
+            ->set('applicationId', $this->application()->id)
+            ->set('mode', 'pairing')
+            ->set('phone', '+6281234567890')
+            ->call('createConnection')->assertHasNoErrors();
+
+        $connection = WhatsAppConnection::query()->sole();
+        $session = EngineSession::query()->sole();
+        $session->update(['phone_number' => $expected]);
+        Livewire::test(ViewWhatsAppConnection::class, ['record' => $connection->getRouteKey()])
+            ->mountAction('reconnect')
+            ->assertActionDataSet(['phone' => '+'.$expected])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+        $this->assertSame(['mode' => 'pairing', 'phone' => $expected], $session->fresh()->pendingOperation->payload);
+
+        Livewire::test(ViewWhatsAppConnection::class, ['record' => $connection->getRouteKey()])
+            ->callAction('reconnect', data: ['phone' => $input])
+            ->assertHasNoFormErrors()
+            ->assertNotified(Notification::make()->title('Koneksi diperbarui')
+                ->body('Perintah start dikirim ke engine; kode pairing muncul setelah runner siap.')->success());
+
+        $operation = $session->fresh()->pendingOperation;
+        (new ProcessEngineOperation($operation->id))->handle(app(SessionService::class));
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/start')
+            && $request['mode'] === 'pairing'
+            && $request['phone'] === $expected);
+        $this->assertSame('pairing', $connection->fresh()->setup_state['auth_method']);
+        $this->assertSame('completed', $operation->fresh()->status);
     }
 
     public function test_connection_view_lists_each_capability_once(): void

@@ -165,6 +165,7 @@ class ViewWhatsAppConnection extends ViewRecord
                     TextInput::make('phone')
                         ->label('Nomor HP')
                         ->required()
+                        ->stripCharacters([' ', "\t", "\n", "\r"])
                         ->rules(['regex:/^\+?[0-9]{8,15}$/'])
                         ->validationMessages([
                             'required' => 'Nomor HP wajib diisi.',
@@ -173,8 +174,9 @@ class ViewWhatsAppConnection extends ViewRecord
                 ] : [])
                 ->fillForm(function (): array {
                     $session = $this->getRecord()->ownedEngineSession();
+                    $phone = $session?->phone_number ?? $session?->pendingOperation?->payload['phone'] ?? null;
 
-                    return ['phone' => $session?->phone_number ?? $session?->pendingOperation?->payload['phone'] ?? null];
+                    return ['phone' => filled($phone) ? '+'.ltrim($phone, '+') : null];
                 })
                 ->action(function (array $data): void {
                     if (! $this->canReconnect()) {
@@ -191,7 +193,7 @@ class ViewWhatsAppConnection extends ViewRecord
                         $pairing = $this->usesPairing();
                         app(ConnectionProvisioner::class)->connect($this->getRecord(), $pairing ? [
                             'auth_method' => 'pairing',
-                            'phone' => PhoneNormalizer::international($data['phone']),
+                            'phone' => PhoneNormalizer::pairingInput($data['phone']),
                         ] : []);
                         Notification::make()
                             ->title('Koneksi diperbarui')
