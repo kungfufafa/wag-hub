@@ -274,7 +274,7 @@ class ConnectWhatsAppPageTest extends TestCase
             ->assertActionDataSet(['phone' => '+6281234567890']);
         $operationCount = DB::table('engine_operations')->count();
 
-        foreach (['' => 'required', 'abc' => 'regex', '1234567' => 'regex', '1234567890123456' => 'regex'] as $phone => $rule) {
+        foreach (['' => 'required', 'abc' => 'regex', '1234567' => 'regex', '1234567890123456' => 'regex', '+081234567890' => 'regex', '+0 81234567890' => 'regex'] as $phone => $rule) {
             $page->setActionData(['phone' => (string) $phone])
                 ->callMountedAction()
                 ->assertHasFormErrors(['phone' => $rule]);
@@ -354,7 +354,7 @@ class ConnectWhatsAppPageTest extends TestCase
     public function test_pairing_rejects_invalid_phone_numbers_before_provisioning(): void
     {
         $application = $this->application();
-        foreach (['', 'abc', '1234567', '1234567890123456', '12+34567890'] as $phone) {
+        foreach (['', 'abc', '1234567', '1234567890123456', '12+34567890', '+081234567890', '+0 81234567890'] as $phone) {
             Livewire::test(ConnectWhatsApp::class)
                 ->set('applicationId', $application->id)
                 ->set('step', 2)
@@ -366,6 +366,31 @@ class ConnectWhatsAppPageTest extends TestCase
         }
         $this->assertSame(0, WhatsAppConnection::query()->count());
         $this->assertSame(0, EngineSession::query()->count());
+    }
+
+    public function test_pairing_plus_zero_errors_are_shown_in_indonesian(): void
+    {
+        Queue::fake();
+        $application = $this->application();
+        $message = 'Nomor HP harus terdiri dari 8–15 digit; jika memakai +, kode negara tidak boleh diawali 0.';
+        Livewire::test(ConnectWhatsApp::class)
+            ->set('applicationId', $application->id)
+            ->set('step', 2)
+            ->set('mode', 'pairing')
+            ->set('phone', '+081234567890')
+            ->call('createConnection')
+            ->assertHasErrors(['phone' => 'regex'])
+            ->assertSee($message);
+
+        Livewire::test(ConnectWhatsApp::class)
+            ->set('applicationId', $application->id)
+            ->set('mode', 'pairing')
+            ->set('phone', '+6281234567890')
+            ->call('createConnection')->assertHasNoErrors();
+        $connection = WhatsAppConnection::query()->sole();
+        Livewire::test(ViewWhatsAppConnection::class, ['record' => $connection->getRouteKey()])
+            ->callAction('reconnect', data: ['phone' => '+081234567890'])
+            ->assertHasFormErrors(['phone' => ['regex', $message]]);
     }
 
     #[DataProvider('pairingPhoneInputs')]

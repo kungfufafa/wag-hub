@@ -166,10 +166,10 @@ class ViewWhatsAppConnection extends ViewRecord
                         ->label('Nomor HP')
                         ->required()
                         ->stripCharacters([' ', "\t", "\n", "\r"])
-                        ->rules(['regex:/^\+?[0-9]{8,15}$/'])
+                        ->rules(['regex:/^(\+[1-9][0-9]{7,14}|[0-9]{8,15})$/'])
                         ->validationMessages([
                             'required' => 'Nomor HP wajib diisi.',
-                            'regex' => 'Nomor HP harus terdiri dari 8–15 digit dengan tanda + opsional di awal.',
+                            'regex' => 'Nomor HP harus terdiri dari 8–15 digit; jika memakai +, kode negara tidak boleh diawali 0.',
                         ]),
                 ] : [])
                 ->fillForm(function (): array {
