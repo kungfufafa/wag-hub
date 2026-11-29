@@ -250,8 +250,8 @@ class ConnectWhatsApp extends Page
             $rules['mode'] = 'required|in:qr,pairing';
         }
         if ($this->type === 'managed_number' && $this->mode === 'pairing') {
-            $this->phone = trim($this->phone);
-            $rules['phone'] = ['required', 'regex:/^\+?[0-9]{8,15}$/'];
+            $this->phone = preg_replace('/\s+/', '', $this->phone) ?? '';
+            $rules['phone'] = ['required', 'regex:/^(\+[1-9][0-9]{7,14}|[0-9]{8,15})$/'];
         }
         if ($this->type === 'provider_route') {
             $rules['driver'] = 'required|in:fonnte,waha,gowa,waba';
@@ -276,16 +276,13 @@ class ConnectWhatsApp extends Page
             'required' => ':attribute wajib diisi.',
             'in' => 'Pilihan :attribute tidak valid.',
             'url' => ':attribute harus berupa URL yang valid.',
-            'phone.regex' => 'Nomor HP harus terdiri dari 8–15 digit dengan tanda + opsional di awal.',
+            'phone.regex' => 'Nomor HP harus terdiri dari 8–15 digit; jika memakai +, kode negara tidak boleh diawali 0.',
         ], [
             'type' => 'Jenis koneksi', 'mode' => 'Mode koneksi', 'driver' => 'Provider',
             'phone' => 'Nomor HP', 'token' => 'Token / kunci API', 'baseUrl' => 'URL dasar',
             'session' => 'Sesi', 'username' => 'Nama pengguna', 'password' => 'Kata sandi',
             'phoneNumberId' => 'ID nomor telepon', 'accessToken' => 'Token akses',
         ]);
-        if (isset($rules['phone'])) {
-            $this->phone = PhoneNormalizer::international($this->phone);
-        }
     }
 
     private function creationKey(): string
@@ -378,7 +375,7 @@ class ConnectWhatsApp extends Page
 
         return [
             'auth_method' => $pairing ? 'pairing' : 'qr',
-            'phone' => $pairing && trim($this->phone) !== '' ? trim($this->phone) : null,
+            'phone' => $pairing && trim($this->phone) !== '' ? PhoneNormalizer::pairingInput($this->phone) : null,
         ];
     }
 

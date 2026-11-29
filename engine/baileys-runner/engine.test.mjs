@@ -106,12 +106,51 @@ test('session IDs and explicit pairing input are validated before filesystem acc
 
     assert.throws(() => f.engine.startSession('rekrutmen-1'), { errorCode: 'invalid_mode' });
     assert.throws(() => f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: 'abc0812345678' }), { errorCode: 'invalid_phone' });
+    for (const phone of [null, '', '081234567890', '123', '1234567890123456']) {
+        assert.throws(() => f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone }), { errorCode: 'invalid_phone' });
+    }
     assert.equal(fs.existsSync(f.options.sessionRoot), false);
+});
+
+test('pairing preserves international country codes for start and explicit pairing requests', async (t) => {
+    const f = fixture(t);
+    for (const [index, phone] of ['819012345678', '84912345678', '8613123456789', '6281234567890', '+81 9012345678'].entries()) {
+        const id = `pair-${index}`;
+        const digits = phone.replace(/[^\d]/g, '');
+        const endpoint = index % 2 === 0 ? 'start' : 'auth/pairing-code';
+        const response = await request(f.engine, 'POST', `/sessions/${id}/${endpoint}`, { mode: 'pairing', phone });
+        assert.equal(response.code, 200);
+        const sock = f.sockets.at(-1);
+        sock.ev.emit('connection.update', { qr: 'pair-ready' });
+        await nextTurn();
+        assert.deepEqual(sock.calls, [`pair:${digits}`]);
+        assert.equal(f.engine.session(id).phone, digits);
+        assert.equal(f.engine.session(id).pairing_code, 'ABCD-EFGH');
+    }
+});
+
+test('text, media and number checks retain legacy Indonesian recipient conversion', async (t) => {
+    const f = fixture(t);
+    const sock = await connect(f);
+    sock.onWhatsApp = async (phone) => {
+        assert.equal(phone, '6281234567890');
+        return [{ exists: true }];
+    };
+    for (const [index, phone] of ['081234567890', '81234567890', '6281234567890'].entries()) {
+        await f.engine.sendText('rekrutmen-1', { ...payload, phone, idempotency_key: `text-${index}` });
+        await f.engine.sendMessage('rekrutmen-1', {
+            type: 'image', phone, idempotency_key: `image-${index}`,
+            media_base64: Buffer.from('image').toString('base64'), mimetype: 'image/png',
+        });
+        assert.deepEqual(await f.engine.checkNumber('rekrutmen-1', phone), { ok: true, registered: true });
+    }
+    assert.equal(f.sent.length, 6);
+    assert.ok(f.sent.every(({ jid }) => jid === '6281234567890@s.whatsapp.net'));
 });
 
 test('pairing waits for QR readiness and mode or phone changes replace the old socket', async (t) => {
     const f = fixture(t);
-    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '081234567890' });
+    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '6281234567890' });
     const first = f.sockets[0];
     assert.deepEqual(first.calls, []);
     first.ev.emit('connection.update', { qr: 'pair-ready' });
@@ -119,7 +158,7 @@ test('pairing waits for QR readiness and mode or phone changes replace the old s
     assert.equal(f.engine.session('rekrutmen-1').pairing_code, 'ABCD-EFGH');
     assert.deepEqual(first.calls, ['pair:6281234567890']);
 
-    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '081234567891' });
+    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '6281234567891' });
     assert.equal(f.sockets.length, 2);
     assert.ok(first.calls.includes('end'));
     assert.equal(f.engine.session('rekrutmen-1').pairing_code, null);
@@ -197,7 +236,7 @@ test('delayed QR cannot overwrite open, replaced socket, or a newer QR', async (
     await f.engine.startSession('rekrutmen-1', { mode: 'qr' });
     f.sockets[1].ev.emit('connection.update', { qr: 'replaced' });
     await nextTurn();
-    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '081234567891' });
+    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '6281234567891' });
     renders.get('replaced').resolve('data:replaced');
     await nextTurn();
     assert.equal(f.engine.session('rekrutmen-1').status, 'pairing');
@@ -207,7 +246,7 @@ test('delayed QR cannot overwrite open, replaced socket, or a newer QR', async (
 test('late pairing completion cannot overwrite connected state', async (t) => {
     const f = fixture(t);
     const code = deferred();
-    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '081234567890' });
+    await f.engine.startSession('rekrutmen-1', { mode: 'pairing', phone: '6281234567890' });
     f.sockets[0].requestPairingCode = () => code.promise;
     f.sockets[0].ev.emit('connection.update', { qr: 'ready' });
     await nextTurn();
@@ -828,7 +867,7 @@ test('control-plane startup grants override stale local RUNNING intent before an
 
 test('a newer direct command arriving during startup reconciliation wins over old restore grants', async (t) => {
     const f = fixture(t);
-    await f.engine.startSession('support-1', { mode: 'pairing', phone: '081234567890', generation: 10 });
+    await f.engine.startSession('support-1', { mode: 'pairing', phone: '6281234567890', generation: 10 });
     await f.engine.reconcileStartup([{ id: 'support-1', desired_state: 'STOPPED', generation: 9 }]);
     assert.equal(f.engine.session('support-1').desired_state, 'RUNNING');
     assert.equal(f.engine.session('support-1').mode, 'pairing');
@@ -857,7 +896,7 @@ test('a replacement authentication mode cancels an older start still loading cre
     const old = f.engine.startSession('support-1', { mode: 'qr', generation: 1 });
     const cancelled = assert.rejects(old, { errorCode: 'session_cancelled' });
     await entered.promise;
-    const replacement = f.engine.startSession('support-1', { mode: 'pairing', phone: '081234567890', generation: 2 });
+    const replacement = f.engine.startSession('support-1', { mode: 'pairing', phone: '6281234567890', generation: 2 });
     auth.resolve(f.auth);
     await Promise.all([cancelled, replacement]);
     assert.equal(f.sockets.length, 1);
@@ -876,7 +915,7 @@ test('startup grants do not consume pending logout, delete, or pairing operation
     assert.equal(logout.canonical_status, 'STOPPED');
     const deleted = await f.engine.stopSession('delete-1', true, { generation: 3, deleting: true });
     assert.equal(deleted.canonical_status, 'STOPPED');
-    const pairing = await f.engine.startSession('pairing-1', { mode: 'pairing', phone: '081234567890', generation: 4 });
+    const pairing = await f.engine.startSession('pairing-1', { mode: 'pairing', phone: '6281234567890', generation: 4 });
     assert.equal(pairing.mode, 'pairing');
     assert.throws(() => f.engine.stopSession('pairing-1', true, { generation: 4 }), { errorCode: 'stale_generation' });
     assert.throws(() => f.engine.startSession('logout-1', { mode: 'qr', generation: 2 }), { errorCode: 'stale_generation' });
