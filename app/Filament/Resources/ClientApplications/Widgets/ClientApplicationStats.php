@@ -5,12 +5,16 @@ namespace App\Filament\Resources\ClientApplications\Widgets;
 use App\Models\ClientApplication;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Livewire\Attributes\On;
 
 class ClientApplicationStats extends StatsOverviewWidget
 {
     protected ?string $pollingInterval = null;
 
     protected int|string|array $columnSpan = 'full';
+
+    #[On('client-applications-updated')]
+    public function refreshStats(): void {}
 
     protected function getStats(): array
     {

@@ -13,6 +13,7 @@ use App\Services\Connections\ConnectionPresenter;
 use App\Services\Connections\ConnectionProvisioner;
 use App\Services\Connections\ConnectionTestSender;
 use App\Services\IntegrationPack;
+use App\Support\PhoneNormalizer;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -160,7 +161,22 @@ class ViewWhatsAppConnection extends ViewRecord
                 ->label('Hubungkan ulang')
                 ->icon(Heroicon::OutlinedQrCode)
                 ->visible(fn (): bool => $this->canReconnect())
-                ->action(function (): void {
+                ->form(fn (): array => $this->usesPairing() ? [
+                    TextInput::make('phone')
+                        ->label('Nomor HP')
+                        ->required()
+                        ->rules(['regex:/^\+?[0-9]{8,15}$/'])
+                        ->validationMessages([
+                            'required' => 'Nomor HP wajib diisi.',
+                            'regex' => 'Nomor HP harus terdiri dari 8–15 digit dengan tanda + opsional di awal.',
+                        ]),
+                ] : [])
+                ->fillForm(function (): array {
+                    $session = $this->getRecord()->ownedEngineSession();
+
+                    return ['phone' => $session?->phone_number ?? $session?->pendingOperation?->payload['phone'] ?? null];
+                })
+                ->action(function (array $data): void {
                     if (! $this->canReconnect()) {
                         Notification::make()
                             ->title('Akun provider dikelola admin')
@@ -172,10 +188,18 @@ class ViewWhatsAppConnection extends ViewRecord
                     }
 
                     try {
-                        app(ConnectionProvisioner::class)->connect($this->getRecord());
+                        $pairing = $this->usesPairing();
+                        app(ConnectionProvisioner::class)->connect($this->getRecord(), $pairing ? [
+                            'auth_method' => 'pairing',
+                            'phone' => PhoneNormalizer::international($data['phone']),
+                        ] : []);
                         Notification::make()
                             ->title('Koneksi diperbarui')
-                            ->body($this->getRecord()->isManaged() ? 'Perintah start dikirim ke engine; QR muncul setelah runner siap.' : null)
+                            ->body($this->getRecord()->isManaged()
+                                ? ($pairing
+                                    ? 'Perintah start dikirim ke engine; kode pairing muncul setelah runner siap.'
+                                    : 'Perintah start dikirim ke engine; QR muncul setelah runner siap.')
+                                : null)
                             ->success()
                             ->send();
                     } catch (WhatsAppConnectionException|WhatsAppEngineException $exception) {
@@ -241,6 +265,12 @@ class ViewWhatsAppConnection extends ViewRecord
                     ),
                 ]),
         ];
+    }
+
+    private function usesPairing(): bool
+    {
+        return $this->getRecord()->isManaged()
+            && ($this->getRecord()->setup_state['auth_method'] ?? null) === 'pairing';
     }
 
     private function refreshRecord(): void

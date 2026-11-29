@@ -106,7 +106,7 @@ class ViewGatewayMessage extends ViewRecord
                                 : 'Kirim ulang gagal diproses')
                             ->body($asyncDispatch
                                 ? 'Akan dicoba lagi otomatis.'
-                                : 'Status saat ini: '.$status.'.')
+                                : 'Status saat ini: '.GatewayMessageResource::statusLabel($status).'.')
                             ->danger()
                             ->send();
 
@@ -133,7 +133,7 @@ class ViewGatewayMessage extends ViewRecord
 
                     if ($status === 'outcome_unknown') {
                         Notification::make()
-                            ->title('Kirim ulang selesai dengan status outcome_unknown')
+                            ->title('Kirim ulang selesai dengan status '.GatewayMessageResource::statusLabel($status))
                             ->body('Hasil pengiriman tidak pasti.')
                             ->warning()
                             ->send();
@@ -142,7 +142,7 @@ class ViewGatewayMessage extends ViewRecord
                     }
 
                     Notification::make()
-                        ->title('Kirim ulang selesai dengan status '.$status)
+                        ->title('Kirim ulang selesai dengan status '.GatewayMessageResource::statusLabel($status))
                         ->body('Pesan belum diterima provider.')
                         ->danger()
                         ->send();

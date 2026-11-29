@@ -29,6 +29,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Validation\Rules\Unique;
+use Livewire\Component;
 use UnitEnum;
 
 class ClientApplicationResource extends Resource
@@ -244,6 +245,7 @@ class ClientApplicationResource extends Resource
                 return implode(' ', $parts);
             })
             ->modalSubmitActionLabel('Hapus aplikasi')
+            ->after(fn (Component $livewire) => $livewire->dispatch('client-applications-updated'))
             ->successNotificationTitle('Aplikasi klien dihapus');
     }
 
@@ -254,6 +256,7 @@ class ClientApplicationResource extends Resource
             ->modalHeading('Hapus aplikasi klien yang dipilih?')
             ->modalDescription('Token API dicabut dan aturan rute ikut dihapus.')
             ->modalSubmitActionLabel('Hapus')
+            ->after(fn (Component $livewire) => $livewire->dispatch('client-applications-updated'))
             ->successNotificationTitle('Aplikasi klien dihapus');
     }
 

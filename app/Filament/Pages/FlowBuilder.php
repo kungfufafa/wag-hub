@@ -12,6 +12,7 @@ use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 /**
@@ -109,14 +110,22 @@ class FlowBuilder extends Page
 
     public function save(): void
     {
-        $this->validate([
-            'providerId' => ['required', 'integer'],
-            'graphName' => ['required', 'string', 'max:120'],
-            'definition' => ['required', 'string'],
-        ], [
-            'graphName.required' => 'Beri nama flow dulu.',
-            'providerId.required' => 'Pilih akun provider dulu.',
-        ]);
+        try {
+            $this->validate([
+                'providerId' => ['required', 'integer'],
+                'graphName' => ['required', 'string', 'max:120'],
+                'definition' => ['required', 'string'],
+            ], [
+                'graphName.required' => 'Beri nama flow dulu.',
+                'providerId.required' => 'Pilih akun provider dulu.',
+            ]);
+        } catch (ValidationException $exception) {
+            Notification::make()->title('Periksa pengaturan flow')
+                ->body(collect($exception->errors())->flatten()->first())
+                ->danger()->send();
+
+            throw $exception;
+        }
 
         $definition = json_decode($this->definition, true);
 

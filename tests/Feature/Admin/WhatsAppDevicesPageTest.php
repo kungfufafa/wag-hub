@@ -7,6 +7,7 @@ use App\Filament\Resources\ProviderAccounts\Pages\CreateProviderAccount;
 use App\Filament\Resources\ProviderAccounts\Pages\EditProviderAccount;
 use App\Models\ProviderAccount;
 use App\Models\User;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -96,6 +97,43 @@ class WhatsAppDevicesPageTest extends TestCase
         Livewire::test(EditProviderAccount::class, ['record' => $provider->getRouteKey()])
             ->fillForm(['name' => 'Nomor Support'])->call('save')->assertHasNoFormErrors();
         $this->assertSame($configuration, $provider->fresh()->configuration);
+    }
+
+    public function test_restart_does_not_claim_success_for_an_unreachable_or_failed_provider(): void
+    {
+        foreach ([503 => null, 200 => 'FAILED'] as $code => $status) {
+            $provider = $this->waha('restart-'.$code, [
+                'base_url' => 'https://restart-'.$code.'.test',
+                'session' => 'default',
+                'api_key' => 'secret',
+            ]);
+            Http::fake(['restart-'.$code.'.test/*' => Http::response(['status' => $status], $code)]);
+
+            $page = Livewire::test(WhatsAppDevices::class)
+                ->call('selectDevice', $provider->id)
+                ->call('restart');
+
+            $page->assertNotified($status === 'FAILED'
+                ? Notification::make()->title('Operasi perangkat gagal')
+                    ->body('Provider melaporkan status Gagal. Periksa pengaturan dan koneksi provider.')->danger()
+                : Notification::make()->title('Hasil operasi belum dapat dipastikan')
+                    ->body('Provider tidak dapat dikonfirmasi. Periksa koneksi dan coba perbarui status.')->warning());
+            $this->assertSame('failed', $provider->fresh()->session_status);
+            Http::assertSent(fn ($request): bool => $request->method() === 'POST'
+                && $request->url() === 'https://restart-'.$code.'.test/api/sessions/default/restart');
+        }
+    }
+
+    public function test_restart_uses_neutral_command_wording_when_provider_is_still_starting(): void
+    {
+        $provider = $this->waha('restart-starting', [
+            'base_url' => 'https://restart-starting.test', 'session' => 'default', 'api_key' => 'secret',
+        ]);
+        Http::fake(['restart-starting.test/*' => Http::response(['status' => 'STARTING'])]);
+
+        Livewire::test(WhatsAppDevices::class)->call('selectDevice', $provider->id)->call('restart')
+            ->assertNotified(Notification::make()->title('Perintah restart dikirim.')->info());
+        $this->assertSame('starting', $provider->fresh()->session_status);
     }
 
     /**

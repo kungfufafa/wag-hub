@@ -6,6 +6,7 @@ use App\Filament\Resources\ClientApplications\ClientApplicationResource;
 use App\Filament\Resources\ClientApplications\Pages\CreateClientApplication;
 use App\Filament\Resources\ClientApplications\Pages\EditClientApplication;
 use App\Filament\Resources\ClientApplications\Pages\ListClientApplications;
+use App\Filament\Resources\ClientApplications\Widgets\ClientApplicationStats;
 use App\Models\ClientApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -148,5 +149,34 @@ class ClientApplicationProfileTest extends TestCase
         $svg = base64_decode(substr($avatar, strlen('data:image/svg+xml;base64,')));
         $this->assertStringContainsString('&lt;', $svg);
         $this->assertStringNotContainsString('<script', $svg);
+    }
+
+    public function test_deletes_refresh_the_application_stats_including_an_empty_list(): void
+    {
+        $active = ClientApplication::query()->create(['name' => 'Active', 'is_active' => true]);
+        $inactive = ClientApplication::query()->create(['name' => 'Inactive', 'is_active' => false]);
+        $widget = Livewire::test(ClientApplicationStats::class);
+        $this->assertStatValues([2, 1, 1], $widget->html());
+
+        Livewire::test(ListClientApplications::class)->callTableAction('delete', $active)
+            ->assertDispatched('client-applications-updated');
+        $widget->dispatch('client-applications-updated');
+        $this->assertStatValues([1, 0, 1], $widget->html());
+
+        Livewire::test(ListClientApplications::class)->callTableBulkAction('delete', [$inactive->id])
+            ->assertDispatched('client-applications-updated');
+        $widget->dispatch('client-applications-updated');
+        $this->assertStatValues([0, 0, 0], $widget->html());
+
+        Livewire::test(CreateClientApplication::class)
+            ->fillForm(['name' => 'New app', 'rate_limit_per_minute' => 60, 'is_active' => true])
+            ->call('create')->assertHasNoFormErrors();
+        $this->assertStatValues([1, 1, 0], Livewire::test(ClientApplicationStats::class)->html());
+    }
+
+    private function assertStatValues(array $expected, string $html): void
+    {
+        preg_match_all('/class="fi-wi-stats-overview-stat-value"[^>]*>\s*(\d+)\s*</', $html, $matches);
+        $this->assertSame($expected, array_map('intval', $matches[1]));
     }
 }

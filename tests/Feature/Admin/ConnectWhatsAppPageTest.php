@@ -251,8 +251,43 @@ class ConnectWhatsAppPageTest extends TestCase
 
         Livewire::test(ViewWhatsAppConnection::class, ['record' => WhatsAppConnection::query()->sole()->getRouteKey()])
             ->callAction('reconnect')
-            ->assertNotified('Koneksi diperbarui');
+            ->assertNotified(Notification::make()->title('Koneksi diperbarui')
+                ->body('Perintah start dikirim ke engine; QR muncul setelah runner siap.')->success());
         $this->assertSame(EngineSession::query()->sole()->id, WhatsAppConnection::query()->sole()->engine_session_id);
+    }
+
+    public function test_pairing_reconnect_validates_and_prefills_the_phone_and_preserves_pairing(): void
+    {
+        Queue::fake();
+        Livewire::test(ConnectWhatsApp::class)
+            ->set('applicationId', $this->application()->id)
+            ->set('type', 'managed_number')
+            ->set('mode', 'pairing')
+            ->set('phone', '6281234567890')
+            ->call('createConnection');
+        $connection = WhatsAppConnection::query()->sole();
+        $session = EngineSession::query()->sole();
+        $session->update(['phone_number' => '6281234567890']);
+        $page = Livewire::test(ViewWhatsAppConnection::class, ['record' => $connection->getRouteKey()])
+            ->mountAction('reconnect')
+            ->assertActionDataSet(['phone' => '6281234567890']);
+        $operationCount = DB::table('engine_operations')->count();
+
+        foreach (['' => 'required', 'abc' => 'regex', '1234567' => 'regex', '1234567890123456' => 'regex'] as $phone => $rule) {
+            $page->setActionData(['phone' => (string) $phone])
+                ->callMountedAction()
+                ->assertHasFormErrors(['phone' => $rule]);
+        }
+        $this->assertSame($operationCount, DB::table('engine_operations')->count());
+
+        $page->setActionData(['phone' => '+6281234567891'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertSee('Masukkan kode pairing di WhatsApp pada HP Anda.')
+            ->assertNotified(Notification::make()->title('Koneksi diperbarui')
+                ->body('Perintah start dikirim ke engine; kode pairing muncul setelah runner siap.')->success());
+        $this->assertSame('pairing', $connection->fresh()->setup_state['auth_method']);
+        $this->assertSame(['mode' => 'pairing', 'phone' => '6281234567891'], $session->fresh()->pendingOperation->payload);
     }
 
     public function test_connection_view_lists_each_capability_once(): void

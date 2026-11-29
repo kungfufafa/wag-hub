@@ -132,7 +132,7 @@ class WhatsAppDevices extends Page
 
     public function restart(): void
     {
-        $this->run(fn (ProviderAccount $account, WhatsAppSessionManager $sessions) => $sessions->restart($account), 'Sesi dimulai ulang.');
+        $this->run(fn (ProviderAccount $account, WhatsAppSessionManager $sessions) => $sessions->restart($account), 'Perintah restart dikirim.', true);
         $this->refreshStatus();
     }
 
@@ -174,7 +174,7 @@ class WhatsAppDevices extends Page
     /**
      * @param  callable(ProviderAccount, WhatsAppSessionManager): SessionStatus  $callback
      */
-    private function run(callable $callback, string $successMessage): void
+    private function run(callable $callback, string $successMessage, bool $commandOnly = false): void
     {
         $account = $this->selected();
 
@@ -185,8 +185,25 @@ class WhatsAppDevices extends Page
         }
 
         try {
-            $callback($account, app(WhatsAppSessionManager::class));
-            Notification::make()->title($successMessage)->success()->send();
+            $status = $callback($account, app(WhatsAppSessionManager::class));
+
+            if (($account->fresh()->session_meta['raw'] ?? null) === 'unreachable' || $status === SessionStatus::Unknown) {
+                Notification::make()->title('Hasil operasi belum dapat dipastikan')
+                    ->body('Provider tidak dapat dikonfirmasi. Periksa koneksi dan coba perbarui status.')
+                    ->warning()->send();
+
+                return;
+            }
+
+            if ($status === SessionStatus::Failed) {
+                Notification::make()->title('Operasi perangkat gagal')
+                    ->body('Provider melaporkan status Gagal. Periksa pengaturan dan koneksi provider.')
+                    ->danger()->send();
+
+                return;
+            }
+
+            Notification::make()->title($successMessage)->status($commandOnly ? 'info' : 'success')->send();
         } catch (InvalidArgumentException|WhatsAppEngineException $exception) {
             if ($exception instanceof WhatsAppEngineException && $exception->errorCode === 'operation_pending') {
                 Notification::make()->title('Operasi masih diproses')->body($exception->getMessage())->warning()->send();
