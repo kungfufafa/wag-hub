@@ -38,6 +38,18 @@ final readonly class PhoneNormalizer
         return $digits;
     }
 
+    public static function pairingInput(string $value, string $defaultCountryCode = '62'): string
+    {
+        $value = trim($value);
+        $international = self::international($value, $defaultCountryCode);
+
+        if (str_starts_with($value, '8') && ctype_digit($international)) {
+            return $defaultCountryCode.$international;
+        }
+
+        return $international;
+    }
+
     public function normalize(string $value): string
     {
         $value = trim($value);

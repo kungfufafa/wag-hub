@@ -250,7 +250,7 @@ class ConnectWhatsApp extends Page
             $rules['mode'] = 'required|in:qr,pairing';
         }
         if ($this->type === 'managed_number' && $this->mode === 'pairing') {
-            $this->phone = trim($this->phone);
+            $this->phone = preg_replace('/\s+/', '', $this->phone) ?? '';
             $rules['phone'] = ['required', 'regex:/^\+?[0-9]{8,15}$/'];
         }
         if ($this->type === 'provider_route') {
@@ -283,9 +283,6 @@ class ConnectWhatsApp extends Page
             'session' => 'Sesi', 'username' => 'Nama pengguna', 'password' => 'Kata sandi',
             'phoneNumberId' => 'ID nomor telepon', 'accessToken' => 'Token akses',
         ]);
-        if (isset($rules['phone'])) {
-            $this->phone = PhoneNormalizer::international($this->phone);
-        }
     }
 
     private function creationKey(): string
@@ -378,7 +375,7 @@ class ConnectWhatsApp extends Page
 
         return [
             'auth_method' => $pairing ? 'pairing' : 'qr',
-            'phone' => $pairing && trim($this->phone) !== '' ? trim($this->phone) : null,
+            'phone' => $pairing && trim($this->phone) !== '' ? PhoneNormalizer::pairingInput($this->phone) : null,
         ];
     }
 

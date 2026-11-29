@@ -92,6 +92,13 @@ Snapshots include `desired_state`, `generation`, `revision`, `observed_at`,
 `phone_number` is the authenticated identity; the legacy `phone` field may be the
 number typed for pairing. QR/pairing secrets never enter the event spool.
 
+Pairing `phone` values are international numbers with a country code (for example,
+`819012345678` or `84912345678`). The hub converts local panel input before sending
+it. The runner only removes presentation formatting; it never adds a country code
+for pairing. Local numbers starting with `0` are rejected on pairing endpoints.
+Text/media recipients and number checks retain their legacy Indonesian `0`/`8`
+prefix conversion for compatibility.
+
 Messages take `{type,phone,idempotency_key,generation,text?}`. For media, add
 `media_base64`, `mimetype`, `filename?`, and `caption?`. Decoded bytes are capped
 at 16 MiB. Images support JPEG/PNG. Voice must already be OGG/Opus; the hub handles

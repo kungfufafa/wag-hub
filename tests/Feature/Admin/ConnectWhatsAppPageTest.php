@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\BuildsGatewayFixtures;
 use Tests\TestCase;
 
@@ -324,6 +325,52 @@ class ConnectWhatsAppPageTest extends TestCase
         }
         $this->assertSame(0, WhatsAppConnection::query()->count());
         $this->assertSame(0, EngineSession::query()->count());
+    }
+
+    #[DataProvider('pairingPhoneInputs')]
+    public function test_pairing_phone_is_international_in_the_runner_payload(string $input, string $expected): void
+    {
+        Queue::fake();
+        config([
+            'gateway.engine.baileys_url' => 'http://runner.test',
+            'gateway.engine.baileys_token' => 'private-runner-token',
+        ]);
+        Http::fake(['runner.test/sessions/*/start' => Http::response(['status' => 'pairing'])]);
+
+        Livewire::test(ConnectWhatsApp::class)
+            ->set('applicationId', $this->application()->id)
+            ->set('step', 2)
+            ->set('mode', 'pairing')
+            ->set('phone', $input)
+            ->call('createConnection')
+            ->assertHasNoErrors()
+            ->assertSet('step', 3)
+            ->call('createConnection')
+            ->assertHasNoErrors()
+            ->assertNotNotified('Pengaturan berubah: mulai percobaan baru');
+
+        $this->assertSame(1, EngineSession::query()->count());
+
+        $operation = EngineSession::query()->sole()->pendingOperation;
+        (new ProcessEngineOperation($operation->id))->handle(app(SessionService::class));
+
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/start')
+            && $request['mode'] === 'pairing'
+            && $request['phone'] === $expected);
+        $this->assertSame('completed', $operation->fresh()->status);
+    }
+
+    public static function pairingPhoneInputs(): array
+    {
+        return [
+            'Japan' => ['+81 9012345678', '819012345678'],
+            'Vietnam' => ['+84 912345678', '84912345678'],
+            'China' => ['+86 13123456789', '8613123456789'],
+            'Indonesian local' => ['081234567890', '6281234567890'],
+            'Indonesian bare mobile' => ['81234567890', '6281234567890'],
+            'Indonesian international' => ['+6281234567890', '6281234567890'],
+        ];
     }
 
     public function test_pairing_instructions_do_not_tell_the_user_to_scan_a_qr(): void

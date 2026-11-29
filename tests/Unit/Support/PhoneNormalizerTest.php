@@ -68,4 +68,25 @@ final class PhoneNormalizerTest extends TestCase
         self::assertSame('6281234567', $normalizer->normalize('6281234567'));
         self::assertSame('628123456789012', $normalizer->normalize('628123456789012'));
     }
+
+    public function test_panel_pairing_input_converts_local_mobile_numbers_without_changing_explicit_country_codes(): void
+    {
+        foreach ([
+            '081234567890' => '6281234567890',
+            '81234567890' => '6281234567890',
+            '+81 9012345678' => '819012345678',
+            '+84 912345678' => '84912345678',
+            '+86 13123456789' => '8613123456789',
+            '00819012345678' => '819012345678',
+            '6281234567890' => '6281234567890',
+            '' => '',
+            'abc' => 'abc',
+            '8abc' => '8abc',
+        ] as $input => $expected) {
+            self::assertSame($expected, PhoneNormalizer::pairingInput((string) $input));
+        }
+
+        self::assertSame('819012345678', PhoneNormalizer::international('819012345678'));
+        self::assertSame('84912345678', PhoneNormalizer::international('84912345678'));
+    }
 }

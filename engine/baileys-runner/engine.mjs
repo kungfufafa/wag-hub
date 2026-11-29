@@ -37,12 +37,16 @@ function formatPhone(phone) {
     return digits;
 }
 
-function validPhone(phone) {
+function formatPairingPhone(phone) {
+    return String(phone || '').replace(/[^\d]/g, '');
+}
+
+function validPhone(phone, formatter = formatPhone) {
     if (typeof phone !== 'string' || !/^[+\d\s().-]+$/.test(phone)) {
         return false;
     }
 
-    return /^[1-9][0-9]{7,14}$/.test(formatPhone(phone));
+    return /^[1-9][0-9]{7,14}$/.test(formatter(phone));
 }
 
 function registered(state) {
@@ -592,12 +596,13 @@ export function createWhatsAppEngine({
             throw new EngineError('Pilih mode QR atau pairing WhatsApp.', 422, 'invalid_mode');
         }
 
-        if (mode === 'pairing' && !validPhone(phone)) {
+        if (mode === 'pairing' && !validPhone(phone, formatPairingPhone)) {
             throw new EngineError('Nomor HP pairing WhatsApp tidak valid.', 422, 'invalid_phone');
         }
 
         const record = recordFor(id);
-        const action = `start:${mode}${mode === 'pairing' ? `:${formatPhone(phone)}` : ''}`;
+        const pairingPhone = mode === 'pairing' ? formatPairingPhone(phone) : null;
+        const action = `start:${mode}${mode === 'pairing' ? `:${pairingPhone}` : ''}`;
         const replaced = record.command && record.command !== action && record.status !== 'connected';
         if (resetRetries) {
             command(record, action, generation, 'RUNNING');
@@ -606,7 +611,7 @@ export function createWhatsAppEngine({
         record.stopping = false;
         const expectedEpoch = epoch(id);
 
-        return serialize(id, () => startUnlocked(id, mode, mode === 'pairing' ? formatPhone(phone) : null, expectedEpoch, resetRetries))
+        return serialize(id, () => startUnlocked(id, mode, pairingPhone, expectedEpoch, resetRetries))
             .catch((error) => {
                 const record = sessions.get(id);
 
